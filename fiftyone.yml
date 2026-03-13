@@ -10,3 +10,4 @@ operators:
   - zero_shot_detect
   - zero_shot_instance_segment
   - zero_shot_semantic_segment
+  - visual_prompt_detect

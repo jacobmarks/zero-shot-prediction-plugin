@@ -8,6 +8,7 @@
 import os
 import base64
 
+import fiftyone as fo
 from fiftyone.core.utils import add_sys_path
 import fiftyone.operators as foo
 from fiftyone.operators import types
@@ -18,7 +19,14 @@ with add_sys_path(os.path.dirname(os.path.abspath(__file__))):
         run_zero_shot_classification,
         CLASSIFICATION_MODELS,
     )
-    from detection import run_zero_shot_detection, DETECTION_MODELS
+    from detection import (
+        run_zero_shot_detection,
+        DETECTION_MODELS,
+        YOLOE_PRETRAINS,
+        YOLOE_activator,
+        build_visual_prompts,
+        run_yoloe_visual_prompt_detection,
+    )
     from instance_segmentation import (
         run_zero_shot_instance_segmentation,
         INSTANCE_SEGMENTATION_MODELS,
@@ -168,7 +176,7 @@ def _handle_model_choice_inputs(ctx, inputs, chosen_task):
         inputs.str(
             "no_models_warning",
             view=types.Warning(
-                label=f"No Models Found",
+                label="No Models Found",
                 description="No models were found for the selected task. Please install the required libraries.",
             ),
         )
@@ -346,7 +354,7 @@ class ZeroShotTasks(foo.Operator):
         mn = model_name.split("(")[0].strip().lower().replace("-", "")
         if task == "instance_segmentation":
             model_name = (
-                ctx.params[f"model_choice_detection"] + " + " + model_name
+                ctx.params["model_choice_detection"] + " + " + model_name
             )
         categories = _get_labels(ctx)
         label_field = ctx.params.get(f"label_field_{task}_{mn}", mn)
@@ -375,7 +383,7 @@ def _input_control_flow(ctx, task):
         inputs.str(
             "no_models_warning",
             view=types.Warning(
-                label=f"No Models Found",
+                label="No Models Found",
                 description="No models were found for the selected task. Please install the required libraries.",
             ),
         )
@@ -438,7 +446,7 @@ def _execute_control_flow(ctx, task):
     mn = _model_name_to_field_name(model_name).split("(")[0].strip().lower()
     label_field = ctx.params.get(f"label_field_{mn}", mn)
     if task == "instance_segmentation":
-        model_name = ctx.params[f"model_choice_detection"] + " + " + model_name
+        model_name = ctx.params["model_choice_detection"] + " + " + model_name
 
     kwargs = {}
     if task in ["detection", "instance_segmentation"]:
@@ -737,9 +745,365 @@ class ZeroShotSemanticSegment(foo.Operator):
         return list(MODEL_LISTS["semantic_segmentation"].keys())
 
 
+class VisualPromptDetect(foo.Operator):
+    @property
+    def config(self):
+        _config = foo.OperatorConfig(
+            name="visual_prompt_detect",
+            label="Visual Prompt Detection (YOLOE)",
+            dynamic=True,
+        )
+        _config.icon = "/assets/icon.svg"
+        return _config
+
+    def resolve_delegation(self, ctx):
+        return ctx.params.get("delegate", False)
+
+    def resolve_input(self, ctx):
+        inputs = types.Object()
+
+        if not YOLOE_activator():
+            inputs.str(
+                "no_yoloe_warning",
+                view=types.Warning(
+                    label="YOLOE Not Available",
+                    description=(
+                        "YOLOE requires ultralytics with YOLOE support. "
+                        "Install with: pip install -U ultralytics"
+                    ),
+                ),
+            )
+            return types.Property(inputs)
+
+        # 1. YOLOE submodel picker
+        submodel_dropdown = types.Dropdown(label="YOLOE Model")
+        for pretrain in YOLOE_PRETRAINS:
+            submodel_dropdown.add_choice(pretrain, label=pretrain)
+        inputs.enum(
+            "yoloe_model",
+            submodel_dropdown.values(),
+            default=YOLOE_PRETRAINS[0],
+            view=submodel_dropdown,
+        )
+
+        # 2. Exemplar source
+        exemplar_source = types.RadioGroup()
+        exemplar_source.add_choice("selected", label="Selected sample")
+        exemplar_source.add_choice("sample_id", label="Sample ID")
+        exemplar_source.add_choice("saved_view", label="Saved view")
+        inputs.enum(
+            "exemplar_source",
+            exemplar_source.values(),
+            default="selected",
+            label="Exemplar Source",
+            description="How to specify the reference image with visual prompts",
+            view=exemplar_source,
+        )
+
+        saved_views = ctx.dataset.list_saved_views()
+
+        exemplar_choice = ctx.params.get("exemplar_source", "selected")
+        if exemplar_choice == "sample_id":
+            inputs.str(
+                "exemplar_sample_id",
+                label="Exemplar Sample ID",
+                description="The ID of the sample to use as the visual prompt exemplar",
+                required=True,
+            )
+        elif exemplar_choice == "saved_view":
+            if saved_views:
+                sv_dropdown = types.Dropdown(label="Exemplar Saved View")
+                for sv in saved_views:
+                    sv_dropdown.add_choice(sv, label=sv)
+                inputs.enum(
+                    "exemplar_saved_view",
+                    sv_dropdown.values(),
+                    default=sv_dropdown.choices[0].value,
+                    view=sv_dropdown,
+                )
+            else:
+                inputs.str(
+                    "no_saved_views_warning",
+                    view=types.Warning(
+                        label="No Saved Views",
+                        description="No saved views found on this dataset.",
+                    ),
+                )
+
+        # 3. Prompt label field
+
+        schema = ctx.dataset.get_field_schema()
+        det_fields = [
+            k
+            for k, v in schema.items()
+            if isinstance(v, fo.EmbeddedDocumentField)
+            and v.document_type is fo.Detections
+        ]
+        if det_fields:
+            field_dropdown = types.Dropdown(label="Prompt Label Field")
+            for f in det_fields:
+                field_dropdown.add_choice(f, label=f)
+            inputs.enum(
+                "prompt_field",
+                field_dropdown.values(),
+                default=field_dropdown.choices[0].value,
+                description="Detection field on the exemplar with reference annotations",
+                view=field_dropdown,
+            )
+        else:
+            inputs.str(
+                "prompt_field",
+                label="Prompt Label Field",
+                description="Name of the detection field on the exemplar sample",
+                required=True,
+            )
+
+        # 4. Inference target
+        target_source = types.RadioGroup()
+        target_source.add_choice("current_view", label="Current view")
+        target_source.add_choice("saved_view", label="Saved view")
+        inputs.enum(
+            "target_source",
+            target_source.values(),
+            default="current_view",
+            label="Inference Target",
+            view=target_source,
+        )
+
+        if ctx.params.get("target_source", "current_view") == "saved_view":
+            if saved_views:
+                tsv_dropdown = types.Dropdown(label="Target Saved View")
+                for sv in saved_views:
+                    tsv_dropdown.add_choice(sv, label=sv)
+                inputs.enum(
+                    "target_saved_view",
+                    tsv_dropdown.values(),
+                    default=tsv_dropdown.choices[0].value,
+                    view=tsv_dropdown,
+                )
+
+        # 5. Output type
+        output_type = types.RadioGroup()
+        output_type.add_choice("detection", label="Detection only")
+        output_type.add_choice(
+            "instance_segmentation", label="Instance segmentation only"
+        )
+        output_type.add_choice("both", label="Both")
+        inputs.enum(
+            "output_type",
+            output_type.values(),
+            default="detection",
+            label="Output Type",
+            view=output_type,
+        )
+
+        # 6. Output label field(s)
+        chosen_output = ctx.params.get("output_type", "detection")
+        if chosen_output == "instance_segmentation":
+            field_desc = "Field to store instance segmentation results"
+            field_default = "vp_instances"
+        else:
+            field_desc = "Field to store detection results"
+            field_default = "vp_detections"
+
+        inputs.str(
+            "label_field",
+            label="Label Field",
+            default=field_default,
+            description=field_desc,
+            required=True,
+        )
+
+        if chosen_output == "both":
+            inputs.str(
+                "seg_label_field",
+                label="Segmentation Label Field",
+                default="vp_instances",
+                description="Field to store instance segmentation results",
+                required=True,
+            )
+
+        # 7. Confidence threshold
+        inputs.float(
+            "confidence",
+            label="Confidence Threshold",
+            default=0.2,
+            description="Minimum confidence for a prediction to be included",
+        )
+
+        # 8. Delegate execution
+        _execution_mode(ctx, inputs)
+        inputs.view_target(ctx)
+        return types.Property(inputs)
+
+    def _resolve_exemplar(self, ctx):
+        """Resolve the exemplar sample from the chosen source."""
+        dataset = ctx.dataset
+        source = ctx.params.get("exemplar_source", "selected")
+
+        if source == "sample_id":
+            sample_id = ctx.params.get("exemplar_sample_id")
+            if not sample_id:
+                raise ValueError("No exemplar sample ID provided.")
+            try:
+                return dataset[sample_id.strip()]
+            except KeyError:
+                raise ValueError(
+                    f"Sample ID '{sample_id}' not found in dataset."
+                ) from None
+
+        elif source == "saved_view":
+            view_name = ctx.params.get("exemplar_saved_view")
+            if not view_name:
+                raise ValueError("No exemplar saved view selected.")
+            view = dataset.load_saved_view(view_name)
+            if len(view) == 0:
+                raise ValueError(f"Saved view '{view_name}' is empty.")
+            if len(view) > 1:
+                ctx.ops.notify(
+                    f"Saved view '{view_name}' has {len(view)} samples. "
+                    "Using the first sample as exemplar."
+                )
+            return view.first()
+
+        else:  # "selected"
+            selected = ctx.selected
+            if not selected:
+                raise ValueError(
+                    "No samples selected. Select a sample in the App "
+                    "to use as the visual prompt exemplar."
+                )
+            if len(selected) > 1:
+                ctx.ops.notify(
+                    f"{len(selected)} samples selected. "
+                    "Using the first as exemplar."
+                )
+            return dataset[selected[0]]
+
+    def execute(self, ctx):
+        exemplar = self._resolve_exemplar(ctx)
+        prompt_field = ctx.params.get("prompt_field")
+
+        if not exemplar.has_field(prompt_field):
+            raise ValueError(
+                f"Field '{prompt_field}' not found on exemplar sample."
+            )
+
+        visual_prompts, refer_image, id_to_label = build_visual_prompts(
+            exemplar, prompt_field
+        )
+
+        pretrained = ctx.params.get("yoloe_model", YOLOE_PRETRAINS[0])
+        output_type = ctx.params.get("output_type", "detection")
+        label_field = ctx.params.get("label_field", "vp_detections")
+        seg_label_field = (
+            ctx.params.get("seg_label_field", "vp_instances")
+            if output_type == "both"
+            else None
+        )
+        confidence = ctx.params.get("confidence", 0.2)
+
+        # Resolve inference target
+        # NOTE: The exemplar sample is intentionally NOT excluded from the
+        # target view. It may contain additional instances of the prompted
+        # classes beyond the annotated prompts.
+        target_source = ctx.params.get("target_source", "current_view")
+        if target_source == "saved_view":
+            view_name = ctx.params.get("target_saved_view")
+            if not view_name:
+                raise ValueError("No target saved view selected.")
+            target_view = ctx.dataset.load_saved_view(view_name)
+        else:
+            target_view = ctx.target_view()
+
+        run_yoloe_visual_prompt_detection(
+            target_view,
+            pretrained,
+            visual_prompts,
+            refer_image,
+            id_to_label,
+            label_field,
+            output_type=output_type,
+            seg_label_field=seg_label_field,
+            confidence=confidence,
+        )
+        ctx.ops.reload_dataset()
+
+    def __call__(
+        self,
+        sample_collection,
+        exemplar_sample_id=None,
+        exemplar_saved_view=None,
+        prompt_field=None,
+        inference_saved_view=None,
+        output_type="detection",
+        label_field=None,
+        seg_label_field=None,
+        model_name=None,
+        confidence=0.2,
+        delegate=False,
+    ):
+        """Run visual prompt detection via the SDK.
+
+        The "Selected sample" exemplar source is a UI-only concept that
+        relies on App selection state. When calling from the SDK, use
+        ``exemplar_sample_id`` or ``exemplar_saved_view`` instead.
+        Exactly one of the two must be provided.
+        """
+        if exemplar_sample_id is not None and exemplar_saved_view is not None:
+            raise ValueError(
+                "Provide either exemplar_sample_id or "
+                "exemplar_saved_view, not both."
+            )
+        if exemplar_sample_id is None and exemplar_saved_view is None:
+            raise ValueError(
+                "Must provide either exemplar_sample_id or "
+                "exemplar_saved_view."
+            )
+        if prompt_field is None:
+            raise ValueError("prompt_field is required.")
+
+        pretrained = model_name or YOLOE_PRETRAINS[0]
+        if label_field is None:
+            label_field = "vp_detections"
+        if seg_label_field is None and output_type == "both":
+            seg_label_field = "vp_instances"
+
+        params = dict(
+            yoloe_model=pretrained,
+            prompt_field=prompt_field,
+            output_type=output_type,
+            label_field=label_field,
+            confidence=confidence,
+            delegate=delegate,
+            target_source="current_view",
+        )
+
+        if exemplar_sample_id is not None:
+            params["exemplar_source"] = "sample_id"
+            params["exemplar_sample_id"] = exemplar_sample_id
+        else:
+            params["exemplar_source"] = "saved_view"
+            params["exemplar_saved_view"] = exemplar_saved_view
+
+        if inference_saved_view is not None:
+            params["target_source"] = "saved_view"
+            params["target_saved_view"] = inference_saved_view
+
+        if output_type == "both":
+            params["seg_label_field"] = seg_label_field
+
+        ctx = dict(view=sample_collection.view())
+        return foo.execute_operator(self.uri, ctx, params=params)
+
+    def list_models(self):
+        return list(YOLOE_PRETRAINS)
+
+
 def register(plugin):
     plugin.register(ZeroShotTasks)
     plugin.register(ZeroShotClassify)
     plugin.register(ZeroShotDetect)
     plugin.register(ZeroShotInstanceSegment)
     plugin.register(ZeroShotSemanticSegment)
+    plugin.register(VisualPromptDetect)
