@@ -27,11 +27,13 @@ sam = [
     "segment-anything",
 ]
 yolo = [
+    "clip",
     "ultralytics>=8.4.21",
 ]
 
 [tool.uv.sources]
 segment-anything = { git = "https://github.com/facebookresearch/segment-anything.git" }
+clip = { git = "https://github.com/ultralytics/CLIP.git" }
 
 [tool.ruff]
 line-length = 79

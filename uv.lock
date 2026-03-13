@@ -514,6 +514,18 @@ wheels = [
 ]
 
 [[package]]
+name = "clip"
+version = "1.0"
+source = { git = "https://github.com/ultralytics/CLIP.git#88ade288431a46233f1556d1e141901b3ef0a36b" }
+dependencies = [
+    { name = "ftfy" },
+    { name = "regex" },
+    { name = "torch" },
+    { name = "torchvision" },
+    { name = "tqdm" },
+]
+
+[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -862,6 +874,14 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+all = [
+    { name = "clip" },
+    { name = "open-clip-torch" },
+    { name = "ruff" },
+    { name = "segment-anything" },
+    { name = "transformers" },
+    { name = "ultralytics" },
+]
 clip = [
     { name = "open-clip-torch" },
 ]
@@ -875,6 +895,7 @@ sam = [
     { name = "segment-anything" },
 ]
 yolo = [
+    { name = "clip" },
     { name = "ultralytics" },
 ]
 
@@ -882,11 +903,22 @@ yolo = [
 requires-dist = [{ name = "fiftyone", specifier = ">=1.13.4" }]
 
 [package.metadata.requires-dev]
+all = [
+    { name = "clip", git = "https://github.com/ultralytics/CLIP.git" },
+    { name = "open-clip-torch", specifier = ">=3.3.0" },
+    { name = "ruff", specifier = ">=0.15.5" },
+    { name = "segment-anything", git = "https://github.com/facebookresearch/segment-anything.git" },
+    { name = "transformers", specifier = ">=5.3.0" },
+    { name = "ultralytics", specifier = ">=8.4.21" },
+]
 clip = [{ name = "open-clip-torch", specifier = ">=3.3.0" }]
 dev = [{ name = "ruff", specifier = ">=0.15.5" }]
 hf = [{ name = "transformers", specifier = ">=5.3.0" }]
 sam = [{ name = "segment-anything", git = "https://github.com/facebookresearch/segment-anything.git" }]
-yolo = [{ name = "ultralytics", specifier = ">=8.4.21" }]
+yolo = [
+    { name = "clip", git = "https://github.com/ultralytics/CLIP.git" },
+    { name = "ultralytics", specifier = ">=8.4.21" },
+]
 
 [[package]]
 name = "fonttools"
