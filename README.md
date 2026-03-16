@@ -12,7 +12,7 @@ This plugin allows you to perform zero-shot prediction on your dataset for the f
 Given a list of label classes, which you can input either manually, separated by commas, or by uploading a text file, the plugin will perform zero-shot prediction on your dataset for the specified task and add the results to the dataset under a new field, which you can specify.
 
 ### Updates
-- 🆕 **2025-03-13**: Added [YOLOE](https://docs.ultralytics.com/models/yoloe/) support — text-prompt zero-shot detection/instance segmentation, plus a visual prompting operator (`visual_prompt_detect`)
+- 🆕 **2025-03-13**: Added [YOLOE](https://docs.ultralytics.com/models/yoloe/) support — text-prompt zero-shot detection/instance segmentation, plus a visual prompting operator (`visual_prompt_detect`) & updated Readme to point to this fork for installations
 - 🆕 **2024-12-03**: Added support for Apple AIMv2 Zero Shot Model (courtesy of [@harpreetsahota204](https://github.com/harpreetsahota204))
 - 🆕 **2024-12-16**: Added MPS and GPU support for ALIGN, AltCLIP, Apple AIMv2 (courtesy of [@harpreetsahota204](https://github.com/harpreetsahota204))
 - **2024-06-22**: Updated interface for Python operator execution
@@ -134,7 +134,7 @@ CLASSIFICATION_MODELS = {
 ## Installation
 
 ```shell
-fiftyone plugins download https://github.com/jacobmarks/zero-shot-prediction-plugin
+fiftyone plugins download https://github.com/Burhan-Q/fo-zshot
 ```
 
 If you want to use AltCLIP, Align, Owl-ViT, CLIPSeg, or GroupViT, you will also need to install the `transformers` library:
@@ -234,7 +234,7 @@ import fiftyone.zoo as foz
 dataset = fo.load_dataset("quickstart")
 
 ## Access the operator via its URI (plugin name + operator name)
-zsc = foo.get_operator("@jacobmarks/zero_shot_prediction/zero_shot_classify")
+zsc = foo.get_operator("@Burhan-Q/zero_shot_prediction/zero_shot_classify")
 
 ## Run zero-shot classification on all images in the dataset, specifying the labels with the `labels` argument
 zsc(dataset, labels=["cat", "dog", "bird"])
@@ -246,7 +246,7 @@ zsc(dataset, labels_file="/path/to/labels.txt")
 zsc(dataset, labels=["cat", "dog", "bird"], model_name="CLIP", label_field="predictions")
 
 ## Run zero-shot detection on a view
-zsd = foo.get_operator("@jacobmarks/zero_shot_prediction/zero_shot_detect")
+zsd = foo.get_operator("@Burhan-Q/zero_shot_prediction/zero_shot_detect")
 view = dataset.take(10)
 await zsd(
     view,
@@ -260,7 +260,7 @@ All four of the task-specific zero-shot prediction operators also expose a `list
 
 ```python
 zsss = foo.get_operator(
-    "@jacobmarks/zero_shot_prediction/zero_shot_semantic_segment"
+    "@Burhan-Q/zero_shot_prediction/zero_shot_semantic_segment"
 )
 
 zsss.list_models()
@@ -273,7 +273,7 @@ zsss.list_models()
 The `visual_prompt_detect` operator uses reference bounding boxes instead of text labels. In the SDK, specify the exemplar via `exemplar_sample_id` or `exemplar_saved_view` (exactly one required; "Selected sample" is UI-only).
 
 ```python
-vpd = foo.get_operator("@jacobmarks/zero_shot_prediction/visual_prompt_detect")
+vpd = foo.get_operator("@Burhan-Q/zero_shot_prediction/visual_prompt_detect")
 
 vpd(dataset, exemplar_sample_id="<sample_id>", prompt_field="ground_truth")
 ```
