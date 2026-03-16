@@ -1,0 +1,41 @@
+[project]
+name = "fo-zshot"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fiftyone>=1.13.4",
+]
+
+[dependency-groups]
+all = [
+    {include-group = "clip"},
+    {include-group = "dev"},
+    {include-group = "hf"},
+    {include-group = "sam"},
+    {include-group = "yolo"}
+]
+clip = [
+    "open-clip-torch>=3.3.0",
+]
+dev = [
+    "ruff>=0.15.5",
+]
+hf = [
+    "transformers>=5.3.0",
+]
+sam = [
+    "segment-anything",
+]
+yolo = [
+    "clip",
+    "ultralytics>=8.4.21",
+]
+
+[tool.uv.sources]
+segment-anything = { git = "https://github.com/facebookresearch/segment-anything.git" }
+clip = { git = "https://github.com/ultralytics/CLIP.git" }
+
+[tool.ruff]
+line-length = 79
+indent-width = 4
+target-version = "py311"

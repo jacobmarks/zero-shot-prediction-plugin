@@ -1,1 +1,7 @@
 __pycache__
+*.pt
+.cladue/
+.ruff_cache/
+.venv/
+
+mobileclip2_*.ts
