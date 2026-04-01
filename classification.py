@@ -418,7 +418,7 @@ class AIMV2ZeroShotModel(Model):
         from transformers import AutoProcessor, AutoModel
 
         # Set up device
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.device = get_device()
 
         # Initialize model and processor
         self.processor = AutoProcessor.from_pretrained(
